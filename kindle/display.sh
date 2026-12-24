@@ -1,7 +1,8 @@
 #!/bin/sh
 # Shows weather, radar, cycling, news and planes on a Kindle 4, without any other computer.
 # Side buttons and left/right: pages. Up/down: places. Middle: large or detailed, stays that way.
-# Menu and Keyboard also change the place. Home: first page. Back: leave the display. Start with start.sh, stop with stop.sh.
+# Menu and Keyboard also change the place. Home: first page. Back: leave the display.
+# On the music page the middle, up/down, Keyboard and Menu control Spotify. Start with start.sh, stop with stop.sh.
 #
 # The Kindle's old shell does not end background jobs from a trap, so there are no traps or timers
 # here: background jobs only read the state file, and stop.sh ends them the hard way.
@@ -40,10 +41,14 @@ message() { "$EIPS" -c; "$EIPS" 2 18 "$1"; } >/dev/null 2>&1
 
 read_state() { read place page mode <"$STATE"; }
 
+picture() { # sets f to the picture that the state asks for; music has only one version
+  f="$CACHE/$place/$page"
+  [ "$mode" = detail ] && [ "$page" != music ] && f="$f-detail"
+}
+
 show() { # draws what the state asks for
   read_state
-  f="$CACHE/$place/$page"
-  [ "$mode" = detail ] && f="$f-detail"
+  picture
   if [ -f "$f.png" ]; then
     rm -f "$WAITING"
     "$EIPS" -f -g "$f.png" >/dev/null 2>&1
@@ -98,23 +103,29 @@ live() { # fetches departures or planes while they are on the screen, and ends "
   while true; do
     read_state
     if has "$page" "$LIVE_PAGES"; then
-      now=$(date +%s) want="$place $page"
+      now=$(date +%s) want="$place $page" every=$LIVE_INTERVAL
+      [ "$page" = music ] && every=$MUSIC_INTERVAL
       # A missing picture means that someone has just come to this page.
-      if [ "$want" != "$shown" ] || [ "$now" -ge "$next" ] || [ $((next - now)) -gt "$LIVE_INTERVAL" ] ||
+      if [ "$want" != "$shown" ] || [ "$now" -ge "$next" ] || [ $((next - now)) -gt 60 ] ||
         { [ ! -f "$CACHE/$place/$page.png" ] && [ "$ok" = 1 ]; }; then
-        shown=$want next=$((now + LIVE_INTERVAL)) ok=0
+        shown=$want next=$((now + every)) ok=0
         use_place "$place"
-        "$PROGRAM" "$CACHE/$place" --only "$page" >"$DIR/live.log" 2>&1 && ok=1
+        "$PROGRAM" "$CACHE/$place" --only "$page" >"$DIR/live.log" 2>&1
+        result=$? # 3: nothing has changed
+        [ $result = 0 ] || [ $result = 3 ] && ok=1
+        [ $ok = 0 ] && next=$((now + 60)) # be gentle when something is wrong
         read_state
         if [ "$place $page" = "$want" ]; then
-          if [ $ok = 1 ]; then show; else message "No $page right now, trying again soon"; fi
+          if [ $result = 0 ]; then show
+          elif [ $ok = 0 ] && { [ "$page" != music ] || [ ! -f "$CACHE/$place/$page.png" ]; }; then
+            message "No $page right now, trying again soon"
+          fi
         fi
       fi
     else
       shown=""
       if [ -f "$WAITING" ]; then
-        f="$CACHE/$place/$page"
-        [ "$mode" = detail ] && f="$f-detail"
+        picture
         [ -f "$f.png" ] && show
       fi
     fi
@@ -147,8 +158,25 @@ keys() { # prints the code of every key press
   done
 }
 
+spotify() { # spotify <button> <words>: answers at once, then draws the result
+  "$EIPS" 2 38 "$2 ...                  " >/dev/null 2>&1
+  if "$PROGRAM" "$CACHE/$place" --only music --press "$1" >"$DIR/music.log" 2>&1; then show
+  else "$EIPS" 2 38 "That did not work. Is the Wi-Fi on?" >/dev/null 2>&1; fi
+}
+
+music_key() { # false if this button does the same as on the other pages
+  [ "$page" = music ] || return 1
+  if has "$1" "$KEYS_MUSIC_PLAY"; then spotify play "Play or pause"
+  elif has "$1" "$KEYS_MUSIC_NEXT"; then spotify next "Next song"
+  elif has "$1" "$KEYS_MUSIC_PREVIOUS"; then spotify previous "Previous song"
+  elif has "$1" "$KEYS_MUSIC_LOUDER"; then spotify louder "Louder"
+  elif has "$1" "$KEYS_MUSIC_QUIETER"; then spotify quieter "Quieter"
+  else return 1; fi
+}
+
 keys | while read code; do
   if has "$code" "$KEYS_EXIT"; then exec "$DIR/stop.sh"
+  elif music_key "$code"; then :
   elif has "$code" "$KEYS_NEXT"; then visit "$place" "$(neighbour next "$page" $SCREENS)"
   elif has "$code" "$KEYS_PREV"; then visit "$place" "$(neighbour prev "$page" $SCREENS)"
   elif has "$code" "$KEYS_PLACE_NEXT"; then visit "$(neighbour next "$place" $PLACES)" "$page"

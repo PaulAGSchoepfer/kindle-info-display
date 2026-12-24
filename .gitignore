@@ -1,5 +1,7 @@
 target/
 kindle/kindle-screens*
 kindle/cache/
+kindle/spotify*
+__pycache__/
 *.log
 .DS_Store

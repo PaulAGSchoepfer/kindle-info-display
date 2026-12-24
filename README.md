@@ -28,6 +28,23 @@ The rain radar and warnings are set up for the Netherlands (`COUNTRY="NL"`) and 
 
 If it hangs, hold the power switch for about 20 seconds. The display never starts by itself.
 
+## Spotify
+
+The page "music" shows what is playing and controls it; the sound still comes from your phone or
+speaker. Needs Spotify Premium. Set it up once, and again after 180 days:
+
+1. On https://developer.spotify.com/dashboard create an app with the redirect URI
+   `http://127.0.0.1:8888/callback` and "Web API", and copy its client id.
+2. Plug in the Kindle and run `python3 tools/spotify_login.py <client id>` (the id is only needed the first time).
+
+The login is only stored on the Kindle, in `weather-display/spotify`: do not share that file or copy it back.
+
+| On this page | What it does |
+|---|---|
+| Middle | play or pause |
+| Up/down arrow | previous or next song |
+| Keyboard/Menu | quieter or louder (not every device allows this) |
+
 ## Data sources
 
 - Weather and air quality: [Open-Meteo](https://open-meteo.com)
@@ -36,6 +53,7 @@ If it hangs, hold the power switch for about 20 seconds. The display never start
 - Departures: [Transitous](https://transitous.org/sources/), with data from [OpenStreetMap](https://www.openstreetmap.org/copyright).
   Please read their [usage policy](https://transitous.org/api/) and send your own contact, not someone else's.
 - Planes: [adsb.lol](https://adsb.lol), routes from [adsbdb](https://www.adsbdb.com)
+- Music: [Spotify](https://developer.spotify.com)
 - Holidays: [Nager.Date](https://date.nager.at); news: any RSS feed
 
 ## Licence

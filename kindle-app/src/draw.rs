@@ -1,7 +1,7 @@
 //! Draws every screen as SVG. Each screen has a large version, readable from a few metres,
 //! and a detailed one.
 use crate::data::{capital, clock, departures, from_home, grey_png, map_xy, planes, Data, Departure, Plane, RainMap, Res, Time, Web, MAP_H, MAP_W, RAIN_SHADES, TILE, TILE_DEGREES};
-use crate::Settings;
+use crate::{music, Settings};
 use serde_json::Value;
 use std::{fmt::Write, path::Path};
 
@@ -330,11 +330,15 @@ fn rule(y: f64) -> String {
 const OPEN_METEO: &str = "Weather data by Open-Meteo.com";
 
 fn footer(t: &Time, page: Page, source: &str, size: u32) -> String {
-    let mut o = bold(28.0, 788.0, &format!("Updated {}", t.hm()), size);
+    bold(28.0, 788.0, &format!("Updated {}", t.hm()), size) + &dots(page) + &fit(572.0, 788.0, source, 14, 376.0 - 17.0 * page.count as f64, 400, "end", MID)
+}
+
+fn dots(page: Page) -> String {
+    let mut o = String::new();
     for i in 0..page.count {
         o += &ring(186.0 + 17.0 * i as f64, 783.0, 5.0, if i == page.index { INK } else { "#fff" }, INK, 1.5);
     }
-    o + &fit(572.0, 788.0, source, 14, 376.0 - 17.0 * page.count as f64, 400, "end", MID)
+    o
 }
 
 /// Verdict in two short lines, and the best time to leave.
@@ -1137,6 +1141,61 @@ fn departures_detail(list: &[Departure], t: &Time, s: &Settings, page: Page) -> 
         + &right(572.0, 88.0, &format!("at {}", clock(t.minutes())), 20)
         + &departure_rows(&list[..list.len().min(17)], 126.0, 38.0, 21)
         + &footer(t, page, DEPARTURES_BY, 14)
+}
+
+/// Place of the cover: left, top, width, height.
+pub const COVER: [u32; 4] = [50, 20, 500, 500];
+
+pub fn music_page(m: &music::Screen, s: &Settings) -> Res<String> {
+    let page = position("music", s).ok_or("music is not in SCREENS")?;
+    let [x, y, w, h] = COVER.map(f64::from);
+    let mut o = String::new();
+    match &m.view {
+        music::View::Words(title, more) => {
+            o += &fit(28.0, 330.0, title, 48, 544.0, 700, "start", INK);
+            for (i, l) in wrap(more, 36, 4).iter().enumerate() {
+                o += &text(28.0, 390.0 + 38.0 * i as f64, &escape(l), 28);
+            }
+        }
+        music::View::Song(m) => {
+            o += &match &m.cover {
+                // Spotify asks to show covers whole, without anything on top.
+                Some(raw) => {
+                    let kind = if raw.starts_with(b"\x89PNG") { "png" } else { "jpeg" };
+                    format!(r#"<image href="data:image/{kind};base64,{}" x="{x}" y="{y}" width="{w}" height="{h}"/>"#, base64(raw))
+                }
+                None => frame(x, y, w, h, "#fff", GRID, 3),
+            };
+            let long = m.title.chars().count() > 26;
+            let lines = if long { wrap(&m.title, 32, 2) } else { vec![m.title.clone()] };
+            let size = if long { 30 } else { 40 };
+            for (i, l) in lines.iter().enumerate() {
+                o += &fit(28.0, 566.0 + 34.0 * i as f64, l, size, 544.0, 700, "start", INK);
+            }
+            let y = if lines.len() > 1 { 636.0 } else { 608.0 };
+            o += &fit(28.0, y, &m.by, 28, 544.0, 400, "start", INK);
+            if lines.len() < 2 {
+                o += &fit(28.0, y + 32.0, &m.album, 20, 544.0, 400, "start", MID);
+            }
+            o += &rule(656.0);
+            o += &if m.playing {
+                format!(r#"<path d="M30 672 L54 686 L30 700 Z" fill="{INK}"/>"#)
+            } else {
+                block(30.0, 672.0, 8.0, 28.0, INK) + &block(45.0, 672.0, 8.0, 28.0, INK)
+            };
+            o += &fit(68.0, 695.0, &format!("{} on {}", if m.playing { "Playing" } else { "Paused" }, m.device), 26, 340.0, 700, "start", INK);
+            if let Some(v) = m.volume {
+                o += &right(572.0, 695.0, &format!("Volume {v} %"), 26);
+            }
+        }
+    }
+    if m.note.is_empty() {
+        o += &fit(28.0, 734.0, "Middle: play or pause.  Up/down: previous or next song.", 18, 544.0, 400, "start", MID);
+        o += &fit(28.0, 757.0, "Keyboard/Menu: quieter or louder.", 18, 544.0, 400, "start", MID);
+    } else {
+        o += &fit(28.0, 742.0, &m.note, 22, 544.0, 700, "start", INK);
+    }
+    Ok(sheet(o + &dots(page) + &fit(572.0, 788.0, "Music and covers: Spotify", 16, 210.0, 400, "end", MID)))
 }
 
 #[cfg(test)]
