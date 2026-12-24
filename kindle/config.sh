@@ -53,8 +53,8 @@ RETRY=300
 # Several codes can be listed with spaces between them.
 KEYS_NEXT="191 104 106"  # side buttons and right arrow
 KEYS_PREV="109 193 105"  # side buttons and left arrow
-KEYS_PLACE_NEXT="108"    # down arrow
-KEYS_PLACE_PREV="103"    # up arrow
+KEYS_PLACE_NEXT="108 139" # down arrow, Menu button
+KEYS_PLACE_PREV="103 29"  # up arrow, Keyboard button
 KEYS_HOME="102"
 KEYS_DETAIL="194"        # middle button: switch between large and detailed
 KEYS_EXIT="158"          # Back button: leave the display, return to the normal Kindle

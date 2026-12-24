@@ -3,11 +3,13 @@
 //! kindle-screens <output folder>                 fetch from the web and draw
 //! kindle-screens <output folder> --from <dir>    draw from saved web replies (for testing)
 //! kindle-screens <output folder> --only planes    draw one live page (planes or departures)
+//! kindle-screens --keys                          print the code of every key press on a Kindle 4
 //! kindle-screens --check                         draw a small test, to see if this build runs here
 //! Add --svg to also write the drawing instructions, --save <dir> to keep the web replies.
 //! Settings come from environment variables, see `Settings`.
 mod data;
 mod draw;
+mod keys;
 
 use resvg::{tiny_skia, usvg};
 use std::{env, fs, path::Path, process::exit, time::{Instant, SystemTime}};
@@ -61,6 +63,7 @@ fn main() {
             "--save" => save = args.next(),
             "--svg" => svg = true,
             "--only" => only = args.next(),
+            "--keys" => keys::print(),
             "--check" => {
                 let ok = render(&draw::check()).is_ok_and(|p| p.len() > 500);
                 println!("{}", if ok { "works" } else { "does not work" });
@@ -95,7 +98,7 @@ fn main() {
     let web = data::Web::new(from, save, &settings.contact);
     // The live pages do not load the forecast, so they need the time zone from the last full update.
     let zone = Path::new(&out).join("zone");
-    let pictures = if let Some(page) = only {
+    let mut pictures = if let Some(page) = only {
         let offset = fs::read_to_string(&zone).ok().and_then(|z| z.trim().parse().ok()).unwrap_or(60);
         let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64 / 60);
         draw::live(&page, &web, &settings, now, offset, &Path::new(&out).join("routes")).unwrap_or_else(|e| {
@@ -113,6 +116,9 @@ fn main() {
     println!("fetched in {:.1} s", start.elapsed().as_secs_f32());
 
     let start = Instant::now();
+    // The page someone is waiting for comes first, in both versions.
+    let first = setting("FIRST", "");
+    pictures.sort_by_key(|(name, _)| name.trim_end_matches("-detail") != first);
     for (name, picture) in pictures {
         let result = (|| -> Result<(), Box<dyn std::error::Error>> {
             if svg {

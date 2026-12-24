@@ -2,7 +2,7 @@
 use crate::Settings;
 use resvg::usvg::roxmltree::{Document, Node};
 use serde_json::Value;
-use std::{fs, path::Path, time::Duration};
+use std::{fs, path::Path, thread, time::{Duration, Instant}};
 
 pub type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -17,6 +17,7 @@ pub struct Web {
     agent: ureq::Agent,
     from: Option<String>,
     save: Option<String>,
+    start: Instant,
 }
 
 impl Web {
@@ -29,14 +30,24 @@ impl Web {
             .user_agent(agent)
             .build()
             .into();
-        Web { agent, from, save }
+        Web { agent, from, save, start: Instant::now() }
     }
 
     fn get(&self, name: &str, url: &str) -> Res<Vec<u8>> {
         if let Some(dir) = &self.from {
             return Ok(fs::read(Path::new(dir).join(name))?);
         }
-        let body = self.agent.get(url).call()?.body_mut().read_to_vec()?;
+        // Only the forecast is worth a long wait; one slow extra must not hold up a whole place.
+        let limit = if name == "weather.json" {
+            Duration::from_secs(30)
+        } else {
+            Duration::from_secs(25).saturating_sub(self.start.elapsed()).clamp(Duration::from_secs(1), Duration::from_secs(12))
+        };
+        let asked = Instant::now();
+        let body = self.agent.get(url).config().timeout_global(Some(limit)).build().call()?.body_mut().read_to_vec()?;
+        if asked.elapsed().as_secs() >= 4 {
+            println!("slow: {name} took {:.1} s", asked.elapsed().as_secs_f32());
+        }
         if let Some(dir) = &self.save {
             fs::write(Path::new(dir).join(name), &body)?;
         }
@@ -166,11 +177,12 @@ impl Data {
         let local = Time::parse(weather["current"]["time"].as_str().ok_or("no time in forecast")?)?;
         let offset = weather["utc_offset_seconds"].as_i64().ok_or("no time zone in forecast")? / 60;
         let now = local.minutes() - offset;
-        Ok(Data {
-            radar: optional("radar", if s.dutch() { radar(web, s) } else { rain_austria(web, s, now, offset) }),
-            maps: optional("maps", if s.dutch() { rain_maps(web, offset) } else { rain_maps_europe(web, s, offset) }),
-            warnings: optional("warnings", warnings(web, s, now)),
-            air: optional(
+        // All at once: one slow source then costs little.
+        Ok(thread::scope(|t| {
+            let radar = t.spawn(|| optional("radar", if s.dutch() { radar(web, s) } else { rain_austria(web, s, now, offset) }));
+            let maps = t.spawn(|| optional("maps", if s.dutch() { rain_maps(web, offset) } else { rain_maps_europe(web, s, offset) }));
+            let warnings = t.spawn(|| optional("warnings", warnings(web, s, now)));
+            let air = t.spawn(|| optional(
                 "air",
                 web.json(
                     "air.json",
@@ -180,15 +192,23 @@ impl Data {
                     ),
                 )
                 .and_then(|v| if v["current"]["european_aqi"].is_number() { Ok(v) } else { Err("no data".into()) }),
-            ),
-            news: optional("news", news(web, s)),
-            holidays: optional(
+            ));
+            let news = t.spawn(|| optional("news", news(web, s)));
+            let holidays = t.spawn(|| optional(
                 "holidays",
                 web.json("holidays.json", &format!("https://date.nager.at/api/v3/NextPublicHolidays/{}", s.country))
                     .and_then(|v| if v[0]["date"].is_string() { Ok(v) } else { Err("no data".into()) }),
-            ),
-            weather,
-        })
+            ));
+            Data {
+                radar: radar.join().ok().flatten(),
+                maps: maps.join().ok().flatten(),
+                warnings: warnings.join().ok().flatten(),
+                air: air.join().ok().flatten(),
+                news: news.join().ok().flatten(),
+                holidays: holidays.join().ok().flatten(),
+                weather,
+            }
+        }))
     }
 }
 

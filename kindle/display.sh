@@ -1,7 +1,7 @@
 #!/bin/sh
 # Shows weather, radar, cycling, news and planes on a Kindle 4, without any other computer.
 # Side buttons and left/right: pages. Up/down: places. Middle: large or detailed, stays that way.
-# Home: first page. Back: leave the display. Start with start.sh, stop with stop.sh.
+# Menu and Keyboard also change the place. Home: first page. Back: leave the display. Start with start.sh, stop with stop.sh.
 #
 # The Kindle's old shell does not end background jobs from a trap, so there are no traps or timers
 # here: background jobs only read the state file, and stop.sh ends them the hard way.
@@ -10,6 +10,7 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 cd / # so nothing keeps the storage busy
 PIDS=${PIDS:-/tmp} # emptied by a restart, so old numbers never hit another program
 CACHE="$DIR/cache"
+WAITING="$CACHE/waiting"
 STATE="$CACHE/state" # "<place> <page> <large|detail>", what should be on the screen now
 EIPS=${EIPS:-/usr/sbin/eips}
 WAITFORKEY=${WAITFORKEY:-waitforkey}
@@ -43,7 +44,13 @@ show() { # draws what the state asks for
   read_state
   f="$CACHE/$place/$page"
   [ "$mode" = detail ] && f="$f-detail"
-  if [ -f "$f.png" ]; then "$EIPS" -f -g "$f.png" >/dev/null 2>&1; else message "Loading $page for $place ..."; fi
+  if [ -f "$f.png" ]; then
+    rm -f "$WAITING"
+    "$EIPS" -f -g "$f.png" >/dev/null 2>&1
+  else
+    : >"$WAITING" # live() shows the picture as soon as it is there
+    message "Loading $page for $place ..."
+  fi
 }
 
 save_state() {
@@ -74,7 +81,7 @@ updater() { # keeps all places up to date, the one on the screen first
     done
     if [ -z "$due" ]; then sleep 2 >/dev/null 2>&1; continue; fi
     use_place "$due"
-    if "$PROGRAM" "$CACHE/$due"; then
+    if FIRST="$page" "$PROGRAM" "$CACHE/$due"; then
       eval "last_$due=$(date +%s)"
       echo "$(date) $due updated"
       read_state
@@ -86,7 +93,7 @@ updater() { # keeps all places up to date, the one on the screen first
   done
 }
 
-live() { # fetches departures or planes, but only while they are on the screen
+live() { # fetches departures or planes while they are on the screen, and ends "Loading ..."
   shown="" next=0
   while true; do
     read_state
@@ -105,6 +112,11 @@ live() { # fetches departures or planes, but only while they are on the screen
       fi
     else
       shown=""
+      if [ -f "$WAITING" ]; then
+        f="$CACHE/$place/$page"
+        [ "$mode" = detail ] && f="$f-detail"
+        [ -f "$f.png" ] && show
+      fi
     fi
     sleep 1 >/dev/null 2>&1
   done
@@ -121,12 +133,21 @@ echo $! >"$PIDS/weather-updater.pid"
 live &
 echo $! >"$PIDS/weather-live.pid"
 
-while true; do
-  # waitforkey prints "<code> <1 pressed | 0 released>"
-  key=$("$WAITFORKEY" 2>/dev/null)
-  [ -z "$key" ] && { sleep 1; continue; }
-  code=${key%% *}
-  [ "${key##* }" = 1 ] || continue
+keys() { # prints the code of every key press
+  "$PROGRAM" --keys &
+  echo $! >"$PIDS/weather-keys.pid" # it must not outlive the display: it reserves the buttons
+  wait $!
+  kill -0 $$ 2>/dev/null || return # the display itself has ended
+  echo "$(date) reading the buttons with waitforkey instead" >&2
+  while kill -0 $$ 2>/dev/null; do
+    # prints "<code> <1 pressed | 0 released>"
+    key=$("$WAITFORKEY" 2>/dev/null)
+    [ -z "$key" ] && { sleep 1; continue; }
+    [ "${key##* }" = 1 ] && echo "${key%% *}"
+  done
+}
+
+keys | while read code; do
   if has "$code" "$KEYS_EXIT"; then exec "$DIR/stop.sh"
   elif has "$code" "$KEYS_NEXT"; then visit "$place" "$(neighbour next "$page" $SCREENS)"
   elif has "$code" "$KEYS_PREV"; then visit "$place" "$(neighbour prev "$page" $SCREENS)"
@@ -137,4 +158,5 @@ while true; do
     if [ "$mode" = detail ]; then mode=large; else mode=detail; fi
     save_state
   fi
+  echo "$(date) key $code: $place $page $mode"
 done

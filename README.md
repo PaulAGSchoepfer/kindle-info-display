@@ -21,7 +21,7 @@ The rain radar and warnings are set up for the Netherlands (`COUNTRY="NL"`) and 
 | Button | What it does |
 |---|---|
 | Side buttons, left/right arrow | previous or next page |
-| Up/down arrow | other place |
+| Up/down arrow, Keyboard/Menu button | other place |
 | Middle | large or detailed |
 | Home | first page |
 | Back | ends the display and returns to the normal Kindle |
