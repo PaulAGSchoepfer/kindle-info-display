@@ -1,0 +1,19 @@
+[package]
+name = "kindle-screens"
+version = "0.1.0"
+edition = "2021"
+description = "Fetches weather, radar and news and draws 600x800 screens on a Kindle 4"
+
+[dependencies]
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+# ring builds for the Kindle without Linux system files; the default library does not.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+resvg = { version = "0.51", default-features = false, features = ["text", "raster-images"] }
+png = "0.18"
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = true
+panic = "abort"
+strip = true

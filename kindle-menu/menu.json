@@ -1,0 +1,12 @@
+{
+	"items": [
+	{
+		"name": "Weather display",
+		"priority": 1,
+		"items": [
+		{ "name": "1. Test: show the weather once", "priority": 1, "action": "/mnt/us/weather-display/test.sh", "status": false },
+		{ "name": "2. Start display (Back button ends it)", "priority": 2, "action": "/mnt/us/weather-display/start.sh", "status": false }
+		]
+	}
+	]
+}

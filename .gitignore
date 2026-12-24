@@ -1,0 +1,5 @@
+target/
+kindle/kindle-screens*
+kindle/cache/
+*.log
+.DS_Store
